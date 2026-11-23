@@ -257,3 +257,14 @@ main.wide { max-width: 1500px; }
 .datepick .hol small, .dayhead .hol small { font-size: 12px; font-weight: 700; margin-left: 6px; }
 .datepick .holn { display: inline; }
 @media print { .hol { color: #000; } }
+
+#impDlg .outbox { max-width: 640px; }
+.impwarn { background: #fff4e5; border: 1px solid #f0b86e; border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 13px; line-height: 1.5; }
+.implist { max-height: 46vh; overflow: auto; margin: 6px 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.implist .imd { position: sticky; top: 0; background: var(--bg); padding: 4px 10px; font-weight: 700; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line); }
+.implist .imr { padding: 6px 10px; border-bottom: 1px solid var(--line); line-height: 1.4; }
+.implist .imr b { font-size: 15px; }
+.implist .imr small { color: var(--muted); }
+.implist .imr .goods { font-size: 14px; }
+.implist .imr.skip { opacity: .5; }
+.implist .imr em { font-style: normal; font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); margin-left: 6px; }

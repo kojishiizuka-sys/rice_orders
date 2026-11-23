@@ -151,7 +151,7 @@
     }
     if (syncing) { again = true; return; }
     syncing = true; setStatus('sync');
-    const sent = queue.slice();
+    const sent = queue.slice(0, 25); // 大量の登録（取り込み）でも、1回の通信が長くなりすぎないように分ける
     let retry = false;
     try {
       // 顧客・補正を送ったときは、サーバーの最新の表を必ず受け取る
@@ -174,7 +174,7 @@
       lastSync = Date.now();
       persist();
       setStatus('ok');
-      retry = again;
+      retry = again || queue.length > 0;
     } catch (e) {
       setStatus('off');
       if (manual) toast('サーバーにつながりません。URLが「…/exec」で終わっているか、デプロイのアクセス権が「全員」か確認してください');
@@ -780,6 +780,74 @@
     sync(true);
   });
   $('#cClose').addEventListener('click', () => $('#cfgDlg').close());
+  // ------------------------------------------------------------ 餅配達の一覧の取り込み
+  let impOrders = [];
+  function openImport() {
+    $('#impFile').value = '';
+    $('#impWarn').hidden = true; $('#impSummary').textContent = ''; $('#impList').innerHTML = '';
+    $('#impGo').disabled = true; impOrders = [];
+    $('#cfgDlg').close();
+    $('#impDlg').showModal();
+  }
+  async function onImpFile() {
+    const f = $('#impFile').files[0];
+    if (!f) return;
+    const warn = [];
+    let res;
+    try { res = window.OrderImport.buildOrders(await window.OrderImport.readFile(f)); }
+    catch (e) { $('#impWarn').hidden = false; $('#impWarn').textContent = '読み込めませんでした：' + e.message; return; }
+    warn.push(...res.problems);
+    const have = new Set(rows.map((r) => r.id));
+    const seenName = new Map();
+    impOrders = res.orders.map((o) => {
+      const dupId = have.has(o.id);
+      if (o.code) {
+        const cur = custMap.get(o.name);
+        if (cur && cur.code && cur.code !== o.code) warn.push(`「${o.name}」は、顧客IDが「${cur.code}」で登録済みです（ファイルでは「${o.code}」）。IDは変えずに取り込みます`);
+        const prev = seenName.get(o.name);
+        if (prev && prev !== o.code) warn.push(`ファイルの中に、同じお名前「${o.name}」で別のコード（${prev}・${o.code}）があります`);
+        seenName.set(o.name, prev || o.code);
+      }
+      if (o.other.length > 200) warn.push(`「${o.name}」の商品が200文字を超えるため、${o.date} の分は末尾が切れます（配達伝票で確認できます）`);
+      return Object.assign({ dup: dupId }, o);
+    });
+    const fresh = impOrders.filter((o) => !o.dup);
+    $('#impWarn').hidden = !warn.length;
+    $('#impWarn').innerHTML = warn.map((w) => `⚠ ${esc(w)}`).join('<br>');
+    $('#impSummary').textContent = `${impOrders.length}件（新しく登録 ${fresh.length}件・登録済みで除く ${impOrders.length - fresh.length}件）`;
+    let html = '', last = '';
+    for (const o of impOrders) {
+      if (o.date !== last) { last = o.date; html += `<div class="imd">${dateHtml(o.date)}</div>`; }
+      html += `<div class="imr${o.dup ? ' skip' : ''}"><b>${esc(o.name)}</b>${o.code ? ` <small>${esc(o.code)}</small>` : ''}${o.area ? ` <small>${esc(o.area)}</small>` : ''}${o.paid ? '<em>入金済</em>' : ''}${o.dup ? '<em>登録済み</em>' : ''}<div class="goods">${esc(o.other)}</div>${o.note ? `<small>※${esc(o.note)}</small>` : ''}</div>`;
+    }
+    $('#impList').innerHTML = html;
+    $('#impGo').disabled = !fresh.length;
+    $('#impGo').textContent = fresh.length ? `${fresh.length}件を登録する` : '登録する';
+  }
+  function runImport() {
+    const fresh = impOrders.filter((o) => !o.dup);
+    if (!fresh.length) return;
+    $('#impGo').disabled = true;
+    const coded = new Set();
+    for (const o of fresh) {
+      queueOp({
+        t: 'create',
+        row: { id: o.id, receivedAt: nowStr(), receiver: cfg.user, status: '未対応', invoiced: false, cancelReason: '', order: nextOrder(o.date),
+          date: o.date, name: o.name, brand: '', qty: '', other: o.other, area: o.area, time: '', kind: '配達', note: o.note, paid: o.paid, noCust: true }
+      });
+      if (o.code && !codeOf(o.name) && !coded.has(o.name)) { coded.add(o.name); queueOp({ t: 'cust', name: o.name, changes: { code: o.code } }); }
+    }
+    $('#impDlg').close();
+    viewDate = fresh[0].date;
+    setTab('list');
+    toast(`${fresh.length}件を登録しました`);
+    render();
+    sync();
+  }
+  $('#impOpen').addEventListener('click', openImport);
+  $('#impFile').addEventListener('change', onImpFile);
+  $('#impClose').addEventListener('click', () => $('#impDlg').close());
+  $('#impGo').addEventListener('click', runImport);
   $('#cfgBtn').addEventListener('click', openCfg);
 
   // ------------------------------------------------------------ 画面の配線

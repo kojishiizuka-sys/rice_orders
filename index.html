@@ -195,11 +195,27 @@
       <input id="cUrl" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec">
     </div>
     <p class="hint" id="backupInfo"></p>
+    <button type="button" id="impOpen" class="small">📥 餅配達の一覧を取り込む（Excel・CSV）</button>
     <div class="actions">
       <button type="button" id="cClose">閉じる</button>
       <button type="submit" class="primary">保存して同期</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="impDlg">
+  <div class="outbox">
+    <h2>餅配達の一覧を取り込む</h2>
+    <p class="hint">餅販売管理（Access）から出力した Excel（.xlsx）か CSV を選んでください。まず内容を確認する画面が出ます。選んだだけでは登録されません。</p>
+    <input type="file" id="impFile" accept=".xlsx,.csv,.txt,text/csv">
+    <div id="impWarn" class="impwarn" hidden></div>
+    <p id="impSummary" class="summary"></p>
+    <div id="impList" class="implist"></div>
+    <div class="actions">
+      <button type="button" id="impClose">閉じる</button>
+      <button type="button" id="impGo" class="primary" disabled>登録する</button>
+    </div>
+  </div>
 </dialog>
 
 <dialog id="noteDlg">
@@ -237,6 +253,7 @@
 
 <script src="config.js"></script>
 <script src="parse.js"></script>
+<script src="import.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
