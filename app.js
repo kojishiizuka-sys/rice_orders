@@ -888,8 +888,9 @@
     return { b64, url: URL.createObjectURL(blob) };
   }
 
-  async function onFaxFiles() {
-    const files = [...$('#faxFile').files];
+  async function onFaxFiles(ev) {
+    const inp = ev.target;
+    const files = [...inp.files];
     if (!files.length) return;
     $('#faxGo').disabled = true;
     for (let i = 0; i < files.length; i++) {
@@ -919,8 +920,8 @@
       blk.pending = false;
       renderFax();
     }
-    $('#faxStatus').textContent = `読み取りが終わりました（${files.length}枚）。写真と見比べて確認してください`;
-    $('#faxFile').value = '';
+    $('#faxStatus').textContent = `読み取りが終わりました（${files.length}枚）。写真と見比べて確認してください。続けて撮るときは、もう一度「カメラで撮る」を押してください`;
+    inp.value = '';
   }
 
   function renderFax() {
@@ -1003,6 +1004,7 @@
   }
   $('#faxOpen').addEventListener('click', openFax);
   $('#faxFile').addEventListener('change', onFaxFiles);
+  $('#faxCam').addEventListener('change', onFaxFiles);
   $('#faxClose').addEventListener('click', () => $('#faxDlg').close());
   $('#faxGo').addEventListener('click', runFax);
   $('#faxList').addEventListener('change', onFaxEdit);

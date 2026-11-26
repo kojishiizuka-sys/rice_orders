@@ -222,8 +222,13 @@
 <dialog id="faxDlg">
   <div class="outbox faxbox">
     <h2>FAXの写真から取り込む</h2>
-    <p class="hint">FAXの写真を撮る（または保存した写真を選ぶ）と、内容を読み取って下書きを作ります。写真は何枚でもまとめて選べます。内容を写真と見比べて、直してから登録してください。選んだだけでは登録されません。</p>
-    <input type="file" id="faxFile" accept="image/*" multiple>
+    <p class="hint">FAXの写真をその場で撮る（または保存した写真を選ぶ）と、内容を読み取って下書きを作ります。カメラは1枚ずつ、保存した写真は何枚でもまとめて選べます。内容を写真と見比べて、直してから登録してください。選んだだけでは登録されません。</p>
+    <div class="fxpick">
+      <label class="primary" for="faxCam">📷 カメラで撮る</label>
+      <label for="faxFile">🖼 保存した写真から</label>
+      <input type="file" id="faxCam" accept="image/*" capture="environment" hidden>
+      <input type="file" id="faxFile" accept="image/*" multiple hidden>
+    </div>
     <p id="faxStatus" class="summary"></p>
     <div id="faxList" class="faxlist"></div>
     <div class="actions">
