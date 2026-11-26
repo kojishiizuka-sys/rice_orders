@@ -196,6 +196,7 @@
     </div>
     <p class="hint" id="backupInfo"></p>
     <button type="button" id="impOpen" class="small">📥 餅配達の一覧を取り込む（Excel・CSV）</button>
+    <button type="button" id="faxOpen" class="small">📷 FAXの写真から取り込む</button>
     <div class="actions">
       <button type="button" id="cClose">閉じる</button>
       <button type="submit" class="primary">保存して同期</button>
@@ -214,6 +215,20 @@
     <div class="actions">
       <button type="button" id="impClose">閉じる</button>
       <button type="button" id="impGo" class="primary" disabled>登録する</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="faxDlg">
+  <div class="outbox faxbox">
+    <h2>FAXの写真から取り込む</h2>
+    <p class="hint">FAXの写真を撮る（または保存した写真を選ぶ）と、内容を読み取って下書きを作ります。写真は何枚でもまとめて選べます。内容を写真と見比べて、直してから登録してください。選んだだけでは登録されません。</p>
+    <input type="file" id="faxFile" accept="image/*" multiple>
+    <p id="faxStatus" class="summary"></p>
+    <div id="faxList" class="faxlist"></div>
+    <div class="actions">
+      <button type="button" id="faxClose">閉じる</button>
+      <button type="button" id="faxGo" class="primary" disabled>登録する</button>
     </div>
   </div>
 </dialog>
@@ -254,6 +269,7 @@
 <script src="config.js"></script>
 <script src="parse.js"></script>
 <script src="import.js"></script>
+<script src="fax.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

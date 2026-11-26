@@ -108,9 +108,9 @@
   function applyNote(op) { if (op.text) notes[op.date] = op.text; else delete notes[op.date]; }
 
   // ------------------------------------------------------------ 通信
-  async function api(body) {
+  async function api(body, ms) {
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 25000);
+    const timer = setTimeout(() => ctl.abort(), ms || 25000);
     try {
       // text/plain で送る（Apps Script はプリフライトを受け付けないため）
       const res = await fetch(cfg.apiUrl, { method: 'POST', body: JSON.stringify(Object.assign({ key: cfg.key }, body)), signal: ctl.signal });
@@ -285,14 +285,26 @@
     return ok ? kg : null;
   }
   const fmtKg = (k) => `${Number.isInteger(k) ? k : k.toFixed(1)}kg`;
+  // 数量が空のとき、銘柄の文章の中の「石川こしひかり20kg、もち米9kg」のようなキロ数を拾う
+  function kgParts(r) {
+    const k = kgOf(r.qty);
+    if (k != null) return [[r.brand || '（銘柄なし）', k]];
+    const out = [];
+    for (const part of String(r.brand || '').normalize('NFKC').split(/[、,，]/)) {
+      const m = /^(.*?)(\d+(?:\.\d+)?)\s*(?:kg|キロ)/i.exec(part.trim());
+      if (m) out.push([m[1].trim() || '（銘柄なし）', Number(m[2])]);
+    }
+    return out;
+  }
   function statsOf(list) {
     const st = { n: list.length, kg: 0, unknown: 0, brands: new Map() };
     for (const r of list) {
-      const k = kgOf(r.qty);
-      if (k == null) { st.unknown++; continue; }
-      st.kg += k;
-      const b = r.brand || '（銘柄なし）';
-      st.brands.set(b, (st.brands.get(b) || 0) + k);
+      const parts = kgParts(r);
+      if (!parts.length) { st.unknown++; continue; }
+      for (const [b, k] of parts) {
+        st.kg += k;
+        st.brands.set(b, (st.brands.get(b) || 0) + k);
+      }
     }
     return st;
   }
@@ -848,6 +860,156 @@
   $('#impFile').addEventListener('change', onImpFile);
   $('#impClose').addEventListener('click', () => $('#impDlg').close());
   $('#impGo').addEventListener('click', runImport);
+  // ------------------------------------------------------------ FAXの写真から取り込む
+  let faxBlocks = [];
+  const faxCtx = () => ({
+    today: today(),
+    closedName: (d) => { const h = holidayName(d); return h ? `${h}（祝日・定休日）` : isSunday(d) ? '日曜（定休日）' : ''; },
+    existing: (name, date) => rows.some((r) => r.status !== '取消' && r.name === name && r.date === date)
+  });
+
+  function openFax() {
+    $('#faxFile').value = '';
+    faxBlocks = [];
+    $('#faxStatus').textContent = '';
+    renderFax();
+    $('#cfgDlg').close();
+    $('#faxDlg').showModal();
+  }
+
+  async function shrinkImage(file) {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 2200 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.85));
+    const b64 = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.readAsDataURL(blob); });
+    return { b64, url: URL.createObjectURL(blob) };
+  }
+
+  async function onFaxFiles() {
+    const files = [...$('#faxFile').files];
+    if (!files.length) return;
+    $('#faxGo').disabled = true;
+    for (let i = 0; i < files.length; i++) {
+      $('#faxStatus').textContent = `読み取り中… ${i + 1}/${files.length}（1枚20秒ほどかかります）`;
+      const blk = { name: files[i].name, url: '', error: '', orders: [], sender: '', rule: null, meta: {}, pageInfo: '' };
+      faxBlocks.push(blk);
+      try {
+        const img = await shrinkImage(files[i]);
+        blk.url = img.url;
+        renderFax();
+        const res = await api({ action: 'faxRead', image: img.b64, mime: 'image/jpeg' }, 90000);
+        if (!res.ok) {
+          blk.error = res.error === 'nokey' ? 'Gemini のAPIキーが未設定です（Apps Script のスクリプト プロパティ GEMINI_API_KEY）'
+            : res.error === 'auth' ? '合言葉が違います' : `読み取れませんでした（${res.message || res.error}）`;
+        } else {
+          const rules = window.FaxRules.parseRules(res.rules);
+          blk.sender = res.draft.sender || '';
+          blk.rule = window.FaxRules.findRule(rules, blk.sender);
+          blk.pageInfo = res.draft.pageInfo || '';
+          const built = window.FaxRules.buildOrders(res.draft, blk.rule, faxCtx());
+          blk.orders = built.orders; blk.meta = built.meta;
+          if (!blk.orders.length) blk.error = '注文の明細が見つかりませんでした';
+        }
+      } catch (e) {
+        blk.error = '読み取れませんでした（通信を確認してください）';
+      }
+      renderFax();
+    }
+    $('#faxStatus').textContent = `読み取りが終わりました（${files.length}枚）。写真と見比べて確認してください`;
+    $('#faxFile').value = '';
+  }
+
+  function renderFax() {
+    const html = faxBlocks.map((b, bi) => {
+      const rule = b.rule
+        ? `お客様：<b>${esc(b.rule.name)}</b>${b.rule.code ? `（${esc(b.rule.code)}）` : ''}`
+        : '<b style="color:var(--danger)">⚠ このお客様のルールがありません</b>（「FAX設定」シートに足すと、銘柄を読み替えられます）';
+      const page = /(\d+)\s*[/／]\s*(\d+)/.exec(b.pageInfo || '');
+      const pageWarn = page && Number(page[2]) > 1 ? `<br><b style="color:var(--danger)">⚠ ${esc(b.pageInfo)}：2枚以上あるFAXです。他のページも取り込んでください</b>` : '';
+      const head = `<div class="fxh">${b.url ? `<img src="${b.url}" alt="FAXの写真" data-zoom="1">` : ''}<div>${esc(b.sender || b.name)}<br><small>${b.error ? '' : rule}${pageWarn}</small>${b.error ? `<br><b style="color:var(--danger)">${esc(b.error)}</b>` : ''}</div></div>`;
+      const os = b.orders.map((o, oi) => {
+        const ref = `data-b="${bi}" data-o="${oi}"`;
+        const warns = o.warns.map((w) => `<div>⚠ ${esc(w.text)}${(w.fix || []).map((d) => ` <button type="button" data-fix="${d}" ${ref}>${esc(fmtDate(d))}に直す</button>`).join('')}</div>`).join('');
+        return `<div class="fxo${o.warns.length ? ' warn' : ''}">
+          <input type="checkbox" ${ref} data-f="include"${o.include ? ' checked' : ''} aria-label="登録する">
+          <div class="fxf">
+            <input type="date" ${ref} data-f="date" value="${esc(o.date)}"${o.date ? '' : ' class="bad"'} aria-label="配達日">
+            <input ${ref} data-f="name" value="${esc(o.name)}" aria-label="お名前">
+            <input ${ref} data-f="brand" value="${esc(o.brand)}" aria-label="銘柄" class="wide${o.unmapped && !b.rule ? ' bad' : ''}">
+            <input ${ref} data-f="qty" value="${esc(o.qty)}" placeholder="数量" aria-label="数量">
+          </div>
+          ${warns ? `<div class="fxw">${warns}</div>` : ''}
+          <div class="fxs">紙：${esc(o.src.join(' ／ '))}</div>
+        </div>`;
+      }).join('');
+      return `<div class="fxb">${head}${os}</div>`;
+    }).join('');
+    $('#faxList').innerHTML = html;
+    updateFaxGo();
+  }
+
+  const faxReady = (o) => o.include && o.date && o.name && (o.brand || o.qty);
+  function updateFaxGo() {
+    const n = faxBlocks.reduce((a, b) => a + b.orders.filter(faxReady).length, 0);
+    $('#faxGo').disabled = !n;
+    $('#faxGo').textContent = n ? `${n}件を登録する` : '登録する';
+  }
+
+  function onFaxEdit(e) {
+    const t = e.target.closest('[data-f],[data-fix]');
+    if (!t) return;
+    const b = faxBlocks[Number(t.dataset.b)], o = b && b.orders[Number(t.dataset.o)];
+    if (!o) return;
+    if (t.dataset.fix) { o.date = t.dataset.fix; recheck(b, o); renderFax(); return; }
+    const f = t.dataset.f;
+    if (f === 'include') o.include = t.checked;
+    else o[f] = t.value.trim();
+    if (f === 'date' || f === 'name') { recheck(b, o); if (e.type === 'change') renderFax(); return; }
+    if (f === 'include') updateFaxGo(); else if (e.type === 'change') updateFaxGo();
+  }
+  function recheck(b, o) {
+    o.warns = window.FaxRules.checkOrder(o, Object.assign({ weekday: o.weekday }, b.meta), faxCtx());
+    o.include = !o.warns.length; // 日付を直したら、問題がなければ登録の対象にする（警告が残るときは、自分で選ぶ）
+    updateFaxGo();
+  }
+
+  function runFax() {
+    const list = faxBlocks.flatMap((b) => b.orders.filter(faxReady).map((o) => ({ o, rule: b.rule })));
+    if (!list.length) return;
+    const ids = list.map(({ o }) => `fax-${o.code || o.name}-${o.date}`);
+    if (new Set(ids).size !== ids.length) { toast('同じお客様・同じ日の注文が2件あります。1件にまとめるか、日付を直してください'); return; }
+    const warned = list.filter(({ o }) => o.warns.length).length;
+    if (warned && !confirm(`警告が残っている注文が${warned}件あります。\nそのまま登録しますか？`)) return;
+    $('#faxGo').disabled = true;
+    const coded = new Set();
+    list.forEach(({ o }, i) => {
+      queueOp({
+        t: 'create',
+        row: { id: ids[i], receivedAt: nowStr(), receiver: cfg.user, status: '未対応', invoiced: false, cancelReason: '', order: nextOrder(o.date),
+          date: o.date, name: o.name, brand: o.brand, qty: o.qty, other: '', area: '', time: '', kind: '配達', note: '', paid: false, noCust: true }
+      });
+      if (o.code && !codeOf(o.name) && !coded.has(o.name)) { coded.add(o.name); queueOp({ t: 'cust', name: o.name, changes: { code: o.code } }); }
+    });
+    $('#faxDlg').close();
+    viewDate = list.map(({ o }) => o.date).sort()[0];
+    setTab('list');
+    toast(`${list.length}件を登録しました`);
+    render();
+    sync();
+  }
+  $('#faxOpen').addEventListener('click', openFax);
+  $('#faxFile').addEventListener('change', onFaxFiles);
+  $('#faxClose').addEventListener('click', () => $('#faxDlg').close());
+  $('#faxGo').addEventListener('click', runFax);
+  $('#faxList').addEventListener('change', onFaxEdit);
+  $('#faxList').addEventListener('click', (e) => {
+    if (e.target.closest('[data-fix]')) return onFaxEdit(e);
+    const z = e.target.closest('[data-zoom]');
+    if (z) z.classList.toggle('big');
+  });
   $('#cfgBtn').addEventListener('click', openCfg);
 
   // ------------------------------------------------------------ 画面の配線

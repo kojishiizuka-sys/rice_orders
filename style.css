@@ -268,3 +268,24 @@ main.wide { max-width: 1500px; }
 .implist .imr .goods { font-size: 14px; }
 .implist .imr.skip { opacity: .5; }
 .implist .imr em { font-style: normal; font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); margin-left: 6px; }
+
+#faxDlg .outbox { max-width: 760px; }
+.faxlist { max-height: 56vh; overflow: auto; margin: 6px 0; }
+.fxb { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); margin-bottom: 10px; overflow: hidden; }
+.fxh { display: flex; gap: 10px; padding: 8px 10px; background: var(--bg); border-bottom: 1px solid var(--line); align-items: flex-start; }
+.fxh img { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); cursor: zoom-in; flex: none; }
+.fxh img.big { position: fixed; inset: 3vh 3vw; width: 94vw; height: 94vh; object-fit: contain; background: #000; z-index: 50; cursor: zoom-out; border-radius: 0; }
+.fxh small { color: var(--muted); }
+.fxo { padding: 8px 10px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 28px 1fr; gap: 4px 8px; align-items: center; }
+.fxo:last-child { border-bottom: 0; }
+.fxo.warn { background: #fff4e5; }
+.fxo .fxf { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.fxo .fxf input { min-width: 0; width: 100%; font-size: 15px; padding: 6px; }
+.fxo .fxf .wide { grid-column: 1 / -1; }
+.fxo input.bad { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
+.fxo .fxw, .fxo .fxs { grid-column: 2; font-size: 13px; line-height: 1.5; }
+.fxo .fxw { color: #8a4b00; }
+.fxo .fxw button { font-size: 12px; margin: 0 4px 2px 0; padding: 2px 8px; }
+.fxo .fxs { color: var(--muted); }
+.fxo input[type=checkbox] { width: 22px; height: 22px; }
+@media (min-width: 640px) { .fxo .fxf { grid-template-columns: 150px 1fr 1.6fr 90px; } .fxo .fxf .wide { grid-column: auto; } }

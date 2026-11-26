@@ -1,7 +1,7 @@
 // 画面のファイルだけをキャッシュします（データの通信には関与しません）。
 // ネット接続があれば常に最新を取りに行き、圏外のときだけキャッシュで起動します。
-const CACHE = 'orders-v11';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'parse.js', 'import.js', 'config.js', 'manifest.webmanifest',
+const CACHE = 'orders-v12';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'parse.js', 'import.js', 'fax.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
