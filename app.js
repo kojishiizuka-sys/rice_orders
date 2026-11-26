@@ -908,8 +908,9 @@
         } else {
           const rules = window.FaxRules.parseRules(res.rules);
           blk.sender = res.draft.sender || '';
-          blk.rule = window.FaxRules.findRule(rules, blk.sender);
+          blk.rule = window.FaxRules.findRule(rules, blk.sender + ' ' + (res.draft.place || ''));
           blk.pageInfo = res.draft.pageInfo || '';
+          blk.similar = window.FaxRules.similarRules(rules, blk.rule).map((r) => r.name);
           const built = window.FaxRules.buildOrders(res.draft, blk.rule, faxCtx());
           blk.orders = built.orders; blk.meta = built.meta;
           if (!blk.orders.length) blk.error = '注文の明細が見つかりませんでした';
@@ -929,9 +930,10 @@
       const rule = b.rule
         ? `お客様：<b>${esc(b.rule.name)}</b>${b.rule.code ? `（${esc(b.rule.code)}）` : ''}`
         : '<b style="color:var(--danger)">⚠ このお客様のルールがありません</b>（「FAX設定」シートに足すと、銘柄を読み替えられます）';
+      const simWarn = b.similar && b.similar.length ? `<br><b style="color:var(--danger)">⚠ 「${esc(b.similar.join('」「'))}」の可能性もあります。写真の発注元を見て、お名前を確かめてください</b>` : '';
       const page = /(\d+)\s*[/／]\s*(\d+)/.exec(b.pageInfo || '');
       const pageWarn = page && Number(page[2]) > 1 ? `<br><b style="color:var(--danger)">⚠ ${esc(b.pageInfo)}：2枚以上あるFAXです。他のページも取り込んでください</b>` : '';
-      const head = `<div class="fxh">${b.url ? `<img src="${b.url}" alt="FAXの写真" data-zoom="1">` : ''}<div>${esc(b.sender || b.name)}<br><small>${b.pending ? '読み取り中…（しばらくお待ちください）' : b.error ? '' : rule}${b.pending ? '' : pageWarn}</small>${b.error ? `<br><b style="color:var(--danger)">${esc(b.error)}</b>` : ''}</div></div>`;
+      const head = `<div class="fxh">${b.url ? `<img src="${b.url}" alt="FAXの写真" data-zoom="1">` : ''}<div>${esc(b.sender || b.name)}<br><small>${b.pending ? '読み取り中…（しばらくお待ちください）' : b.error ? '' : rule}${b.pending ? '' : simWarn + pageWarn}</small>${b.error ? `<br><b style="color:var(--danger)">${esc(b.error)}</b>` : ''}</div></div>`;
       const os = b.orders.map((o, oi) => {
         const ref = `data-b="${bi}" data-o="${oi}"`;
         const warns = o.warns.map((w) => `<div>⚠ ${esc(w.text)}${(w.fix || []).map((d) => ` <button type="button" data-fix="${d}" ${ref}>${esc(fmtDate(d))}に直す</button>`).join('')}</div>`).join('');

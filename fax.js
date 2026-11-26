@@ -41,6 +41,13 @@
     return best;
   }
 
+  // 選ばれたルールの呼び名を含む、より長い呼び名のルール（例：どんぐり保育園 → どんぐり保育園ラゴム）。読み間違いの見落とし防止
+  function similarRules(rules, rule) {
+    if (!rule) return [];
+    const mine = rule.keys.reduce((a, k) => (k.length > a.length ? k : a), '');
+    return (rules || []).filter((r) => r !== rule && r.keys.some((k) => k.includes(mine) && k.length > mine.length));
+  }
+
   // ---------------------------------------------------------- 数量・銘柄
   function qtyText(line) {
     const n = Number(line.qty);
@@ -159,7 +166,7 @@
     return { orders, meta };
   }
 
-  const api = { parseRules, findRule, buildOrders, checkOrder, qtyText, suggestDates, wdOf };
+  const api = { parseRules, findRule, similarRules, buildOrders, checkOrder, qtyText, suggestDates, wdOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FaxRules = api;
 })(typeof window !== 'undefined' ? window : this);
