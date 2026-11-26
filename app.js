@@ -894,7 +894,7 @@
     $('#faxGo').disabled = true;
     for (let i = 0; i < files.length; i++) {
       $('#faxStatus').textContent = `読み取り中… ${i + 1}/${files.length}（1枚20秒ほどかかります）`;
-      const blk = { name: files[i].name, url: '', error: '', orders: [], sender: '', rule: null, meta: {}, pageInfo: '' };
+      const blk = { name: files[i].name, url: '', error: '', orders: [], sender: '', rule: null, meta: {}, pageInfo: '', pending: true };
       faxBlocks.push(blk);
       try {
         const img = await shrinkImage(files[i]);
@@ -916,6 +916,7 @@
       } catch (e) {
         blk.error = '読み取れませんでした（通信を確認してください）';
       }
+      blk.pending = false;
       renderFax();
     }
     $('#faxStatus').textContent = `読み取りが終わりました（${files.length}枚）。写真と見比べて確認してください`;
@@ -929,7 +930,7 @@
         : '<b style="color:var(--danger)">⚠ このお客様のルールがありません</b>（「FAX設定」シートに足すと、銘柄を読み替えられます）';
       const page = /(\d+)\s*[/／]\s*(\d+)/.exec(b.pageInfo || '');
       const pageWarn = page && Number(page[2]) > 1 ? `<br><b style="color:var(--danger)">⚠ ${esc(b.pageInfo)}：2枚以上あるFAXです。他のページも取り込んでください</b>` : '';
-      const head = `<div class="fxh">${b.url ? `<img src="${b.url}" alt="FAXの写真" data-zoom="1">` : ''}<div>${esc(b.sender || b.name)}<br><small>${b.error ? '' : rule}${pageWarn}</small>${b.error ? `<br><b style="color:var(--danger)">${esc(b.error)}</b>` : ''}</div></div>`;
+      const head = `<div class="fxh">${b.url ? `<img src="${b.url}" alt="FAXの写真" data-zoom="1">` : ''}<div>${esc(b.sender || b.name)}<br><small>${b.pending ? '読み取り中…（しばらくお待ちください）' : b.error ? '' : rule}${b.pending ? '' : pageWarn}</small>${b.error ? `<br><b style="color:var(--danger)">${esc(b.error)}</b>` : ''}</div></div>`;
       const os = b.orders.map((o, oi) => {
         const ref = `data-b="${bi}" data-o="${oi}"`;
         const warns = o.warns.map((w) => `<div>⚠ ${esc(w.text)}${(w.fix || []).map((d) => ` <button type="button" data-fix="${d}" ${ref}>${esc(fmtDate(d))}に直す</button>`).join('')}</div>`).join('');
