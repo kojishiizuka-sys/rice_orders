@@ -1,6 +1,6 @@
 // 画面のファイルだけをキャッシュします（データの通信には関与しません）。
 // ネット接続があれば常に最新を取りに行き、圏外のときだけキャッシュで起動します。
-const CACHE = 'orders-v16';
+const CACHE = 'orders-v17';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'parse.js', 'import.js', 'fax.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png'];
 

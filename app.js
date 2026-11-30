@@ -85,18 +85,38 @@
   let custMap = new Map(), fixMap = new Map(), fixRe = null;
   const escRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   function buildMasters() {
-    custMap = new Map((masters.customers || []).map((c) => [c[0], { code: c[1] || '', brand: c[2] || '', qty: c[3] || '', area: c[4] || '', kind: c[5] || '', last: c[6] || '' }]));
+    // 顧客：名前 → その名前のお客様の一覧（同じ名前でも地域が違えば別のお客様）
+    custMap = new Map();
+    for (const c of masters.customers || []) {
+      const e = { name: c[0], code: c[1] || '', brand: c[2] || '', qty: c[3] || '', area: c[4] || '', kind: c[5] || '', last: c[6] || '' };
+      if (!custMap.has(c[0])) custMap.set(c[0], []);
+      custMap.get(c[0]).push(e);
+    }
     fixMap = new Map((masters.fixes || []).filter((f) => f[0] && f[1]).map((f) => [f[0], f[1]]));
-    const keys = [...fixMap.keys()].sort((a, b) => b.length - a.length).map(escRe);
+    // 登録済みのお客様の名前（「立花」「立花さん」）は、誤変換として書き換えない
+    const isCust = (k) => custMap.has(k) || custMap.has(k + 'さん') || custMap.has(k + '様');
+    const keys = [...fixMap.keys()].filter((k) => !isCust(k)).sort((a, b) => b.length - a.length).map(escRe);
     fixRe = keys.length ? new RegExp(keys.join('|'), 'g') : null;
   }
   const fixText = (t) => (fixRe ? t.replace(fixRe, (m) => fixMap.get(m)) : t); // 文章の中の誤変換をまとめて直す
   const canon = (t) => fixMap.get(t) || t;                                      // 欄の値が誤変換そのものなら直す
-  const codeOf = (name) => (custMap.get(name) || {}).code || '';
+  // 名前と地域に当てはまるお客様。地域が空なら、その名前が1人だけのときだけ決まる。違う地域は別のお客様（null）
+  function custFor(name, area) {
+    const list = custMap.get(name) || [];
+    area = (area || '').trim();
+    const exact = list.find((e) => e.area === area);
+    if (exact) return exact;
+    if (!area) return list.length === 1 ? list[0] : null;
+    return list.length === 1 && !list[0].area ? list[0] : null;
+  }
+  const custAreas = (name) => (custMap.get(name) || []).map((e) => e.area).filter(Boolean);
+  const codeOf = (name, area) => (custFor(name, area) || {}).code || '';
   function applyMasterOp(op) {
     if (op.t === 'cust') {
-      const c = masters.customers.find((x) => x[0] === op.name);
-      if (c) c[1] = op.changes.code; else masters.customers.push([op.name, op.changes.code, '', '', '', '', '']);
+      const e = custFor(op.name, op.area);
+      const c = e ? masters.customers.find((x) => x[0] === op.name && (x[4] || '') === e.area) : null;
+      if (c) c[1] = op.changes.code;
+      else if (!(custMap.get(op.name) || []).length || (op.area || '')) masters.customers.push([op.name, op.changes.code, '', '', op.area || '', '', '']);
     } else if (op.t === 'fix') {
       const f = masters.fixes.find((x) => x[0] === op.from);
       if (f) f[1] = op.to; else masters.fixes.push([op.from, op.to]);
@@ -220,7 +240,7 @@
         </div>`;
     return `<article class="${cls.join(' ')}" data-id="${esc(r.id)}">
       <div class="top">${grip ? '<span class="grip" aria-label="ドラッグで並べ替え">≡</span>' : ''}<span class="place">${dateTxt}${place || '—'}</span><span class="kind ${r.kind === '店頭' ? 's' : ''}">${esc(r.kind || '配達')}</span></div>
-      <div class="nameline"><span class="name">${esc(r.name)}</span>${codeOf(r.name) ? `<span class="cid">${esc(codeOf(r.name))}</span>` : ''}</div>
+      <div class="nameline"><span class="name">${esc(r.name)}</span>${codeOf(r.name, r.area) ? `<span class="cid">${esc(codeOf(r.name, r.area))}</span>` : ''}</div>
       <div class="goods">${esc(r.brand)}${r.qty ? `<b>${esc(r.qty)}</b>` : ''}</div>
       ${r.other ? `<div class="goods">${esc(r.other)}</div>` : ''}
       ${r.note ? `<div class="note">${esc(r.note)}</div>` : ''}
@@ -374,7 +394,7 @@
     const count = new Map();
     month.forEach((r) => { const k = r.name + '|' + r.date; count.set(k, (count.get(k) || 0) + 1); });
     const q = $('#chkName').value.trim();
-    const list = month.filter((r) => !q || r.name.includes(q) || codeOf(r.name).includes(q))
+    const list = month.filter((r) => !q || r.name.includes(q) || codeOf(r.name, r.area).includes(q))
       .sort((a, b) => String(a.date).localeCompare(String(b.date)) || byOrder(a, b));
     const dups = list.filter((r) => count.get(r.name + '|' + r.date) > 1).length;
     $('#chkSummary').textContent = `${list.length}件・${new Set(list.map((r) => r.name)).size}軒` + (dups ? `　⚠ 同じ日に同じお名前：${dups}件` : '');
@@ -386,7 +406,7 @@
       }
       const n = count.get(r.name + '|' + r.date);
       html += `<div class="crow${r.status === '完了' ? ' done' : ''}${n > 1 ? ' isdup' : ''}" data-id="${esc(r.id)}">
-        <span class="nm">${esc(r.name)}${codeOf(r.name) ? `<span class="cid">${esc(codeOf(r.name))}</span>` : ''}</span>
+        <span class="nm">${esc(r.name)}${codeOf(r.name, r.area) ? `<span class="cid">${esc(codeOf(r.name, r.area))}</span>` : ''}</span>
         <span class="tm">${esc([r.kind === '店頭' ? '店頭' : '', r.time].filter(Boolean).join(' '))}</span>
         <span class="gd">${esc(r.brand)}${r.qty ? ` <b>${esc(r.qty)}</b>` : ''}${r.other ? `　＋${esc(r.other)}` : ''}${r.area ? `　${esc(r.area)}` : ''}${r.note ? `　※${esc(r.note)}` : ''}</span>
         ${n > 1 ? `<span class="dup">⚠ 同じ日に同じお名前が${n}件あります</span>` : ''}
@@ -451,10 +471,12 @@
   function pendingValues(key) {
     return rows.map((r) => r[key]).filter(Boolean);
   }
+  let areaHint = []; // 同じ名前のお客様が複数いるとき、その地域を候補の先頭に出す
   function candidates(key, serverKey) {
     const seen = new Set(), out = [];
     const fromCust = key === 'name' ? [...custMap.keys()] : [];
-    for (const v of [...pendingValues(key).reverse(), ...(suggest[serverKey] || []), ...fromCust]) {
+    const hint = key === 'area' ? areaHint : [];
+    for (const v of [...hint, ...pendingValues(key).reverse(), ...(suggest[serverKey] || []), ...fromCust]) {
       if (v && !seen.has(v)) { seen.add(v); out.push(v); }
     }
     return out;
@@ -479,8 +501,11 @@
   }
 
   // 「いつもの」：顧客シートの「いつもの」（なければ前回の注文）から、空欄の項目を埋める
-  function lastFromRows(name) {
-    const last = rows.filter((r) => r.name === name && r.status !== '取消').sort(byReceived).pop();
+  function lastFromRows(name, area) {
+    let list = rows.filter((r) => r.name === name && r.status !== '取消');
+    if (area) list = list.filter((r) => r.area === area);                 // 地域が違えば別のお客様
+    else if (new Set(list.map((r) => r.area).filter(Boolean)).size > 1) list = []; // 地域が分からず複数いる
+    const last = list.sort(byReceived).pop();
     return last ? { brand: last.brand, qty: last.qty, area: last.area, kind: last.kind } : null;
   }
   function setIfFree(el, key, val) {
@@ -488,10 +513,12 @@
     if (!el.value || el.value === auto[key]) { el.value = val; auto[key] = val; flash(el); }
   }
   function flash(el) { el.classList.add('filled'); setTimeout(() => el.classList.remove('filled'), 2000); }
+  const curArea = () => (F.area.value === auto.area ? '' : F.area.value.trim()); // 自動で入った地域は、入力とみなさない
   function fillUsual(name, keepKind) {
     if (editing) return;
-    const c = custMap.get(name);
-    const u = c && (c.brand || c.qty || c.area) ? c : lastFromRows(name);
+    const area = curArea();
+    const c = custFor(name, area);
+    const u = c && (c.brand || c.qty || c.area) ? c : (c ? null : lastFromRows(name, area));
     if (!u) return;
     setIfFree(F.brand, 'brand', u.brand);
     setIfFree(F.qty, 'qty', u.qty);
@@ -503,14 +530,13 @@
   function settleName(opts) {
     if (!F.dlg.open) return;
     opts = opts || {};
-    let name = F.name.value.trim();
-    const fixed = canon(name);
-    if (fixed !== name) {
-      if (!opts.silent) toast(`「${name}」を「${fixed}」に直しました`);
-      F.name.value = fixed; name = fixed; flash(F.name);
-    }
-    if (custMap.has(name)) {
-      if (!F.code.value || F.code.value === auto.code) { F.code.value = codeOf(name); auto.code = F.code.value; if (F.code.value) flash(F.code); }
+    const name = F.name.value.trim(); // お名前は誤変換の辞書で書き換えない（橘さん／立花さんのような別人がいるため）
+    const area = curArea();
+    const list = custMap.get(name) || [];
+    areaHint = !area && list.length > 1 ? custAreas(name) : [];
+    if (areaHint.length && !opts.silent) toast(`「${name}」は${list.length}人登録があります。地域を入れてください（${areaHint.join('／')}）`);
+    if (custFor(name, area)) {
+      if (!F.code.value || F.code.value === auto.code) { F.code.value = codeOf(name, area); auto.code = F.code.value; if (F.code.value) flash(F.code); }
       fillUsual(name, opts.keepKind);
     } else if (F.code.value === auto.code) {
       F.code.value = ''; auto.code = '';
@@ -526,6 +552,7 @@
   [F.brand, F.area].forEach((el) => el.addEventListener('change', () => {
     const v = el.value.trim(), f = canon(v);
     if (f !== v) { toast(`「${v}」を「${f}」に直しました`); el.value = f; flash(el); drawers.forEach((d) => d()); }
+    if (el === F.area && F.name.value.trim()) settleName({ silent: true, keepKind: true }); // 地域が決まれば、そのお客様の ID・いつもの
   }));
 
   const drawers = [
@@ -546,7 +573,7 @@
     resetAuto();
     memoSnap = null;
     F.name.value = r ? r.name : '';
-    F.code.value = r ? codeOf(r.name) : '';
+    F.code.value = r ? codeOf(r.name, r.area) : '';
     auto.code = F.code.value;
     F.brand.value = r ? r.brand : '';
     F.qty.value = r ? r.qty : '';
@@ -584,7 +611,7 @@
       note: F.note.value.trim(),
       paid: F.paid.checked
     };
-    v.name = canon(v.name); v.brand = canon(v.brand); v.area = canon(v.area);
+    v.brand = canon(v.brand); v.area = canon(v.area);
     if (!v.name) { toast('お名前を入れてください'); F.name.focus(); return; }
     $('#fSave').disabled = true; // 二度押し防止
     const code = F.code.value.trim();
@@ -611,7 +638,7 @@
       }
       if (Object.keys(changes).length) queueOp({ t: 'update', id: editing.id, changes, base: editing.ver || undefined, user: cfg.user });
     }
-    if (code !== codeOf(v.name)) queueOp({ t: 'cust', name: v.name, changes: { code } }); // 顧客IDの登録・変更
+    if (code !== codeOf(v.name, v.area)) queueOp({ t: 'cust', name: v.name, area: v.area, changes: { code } }); // 顧客IDの登録・変更
     closeForm();
     render();
     sync();
@@ -625,7 +652,7 @@
     if (!snap) return [];
     const known = { name: (p) => custMap.has(p), brand: (p) => (suggest.brands || []).includes(p), area: (p) => (suggest.areas || []).includes(p) };
     const out = [];
-    for (const k of ['name', 'brand', 'area']) {
+    for (const k of ['brand', 'area']) { // お名前は覚えない（同じ読みの別人がいるため）
       const p = snap[k], f = v[k];
       if (p && f && p !== f && !fixMap.has(p) && !known[k](p) && !out.some((x) => x[0] === p)) out.push([p, f]);
     }
@@ -814,7 +841,7 @@
     impOrders = res.orders.map((o) => {
       const dupId = have.has(o.id);
       if (o.code) {
-        const cur = custMap.get(o.name);
+        const cur = custFor(o.name, o.area);
         if (cur && cur.code && cur.code !== o.code) warn.push(`「${o.name}」は、顧客IDが「${cur.code}」で登録済みです（ファイルでは「${o.code}」）。IDは変えずに取り込みます`);
         const prev = seenName.get(o.name);
         if (prev && prev !== o.code) warn.push(`ファイルの中に、同じお名前「${o.name}」で別のコード（${prev}・${o.code}）があります`);
@@ -847,7 +874,15 @@
         row: { id: o.id, receivedAt: nowStr(), receiver: cfg.user, status: '未対応', invoiced: false, cancelReason: '', order: nextOrder(o.date),
           date: o.date, name: o.name, brand: '', qty: '', other: o.other, area: o.area, time: '', kind: '配達', note: o.note, paid: o.paid, noCust: true }
       });
-      if (o.code && !codeOf(o.name) && !coded.has(o.name)) { coded.add(o.name); queueOp({ t: 'cust', name: o.name, changes: { code: o.code } }); }
+      if (o.code && !coded.has(o.name + '|' + o.area)) {
+        const ents = custMap.get(o.name) || [];
+        if (!ents.some((e) => e.code === o.code)) {
+          // 楽一のコードがお客様の本当の識別。IDが未登録の1人だけなら、その人にIDを付ける。そうでなければ地域で別のお客様として登録
+          const tgt = ents.length === 1 && !ents[0].code ? ents[0] : null;
+          coded.add(o.name + '|' + o.area);
+          queueOp({ t: 'cust', name: o.name, area: tgt ? tgt.area : o.area, changes: { code: o.code } });
+        }
+      }
     }
     $('#impDlg').close();
     viewDate = fresh[0].date;
@@ -1100,7 +1135,7 @@
     const head = `${fmtDate(date)}　配達${day.filter((r) => r.kind !== '店頭').length}件・店頭${day.filter((r) => r.kind === '店頭').length}件`;
     const noteLine = notes[date] ? [`📝 ${notes[date]}`] : [];
     const lines = day.map((r, i) => {
-      const parts = [`${i + 1}. ${r.name}${codeOf(r.name) ? `[${codeOf(r.name)}]` : ''}${r.kind === '店頭' ? '（店頭）' : ''}`,
+      const parts = [`${i + 1}. ${r.name}${codeOf(r.name, r.area) ? `[${codeOf(r.name, r.area)}]` : ''}${r.kind === '店頭' ? '（店頭）' : ''}`,
         [r.brand, r.qty].filter(Boolean).join(' '), r.other ? `＋${r.other}` : '', [r.area, r.time].filter(Boolean).join(' '), r.paid ? '入金済' : '', r.note ? `※${r.note}` : ''];
       return parts.filter(Boolean).join('　');
     });
@@ -1108,7 +1143,7 @@
   }
   function printHtml(date) {
     const day = dayRows(date);
-    const tr = day.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.name)}</b>${codeOf(r.name) ? `<br>${esc(codeOf(r.name))}` : ''}</td>
+    const tr = day.map((r, i) => `<tr><td>${i + 1}</td><td><b>${esc(r.name)}</b>${codeOf(r.name, r.area) ? `<br>${esc(codeOf(r.name, r.area))}` : ''}</td>
       <td>${esc(r.brand)}${r.qty ? ` <b>${esc(r.qty)}</b>` : ''}${r.other ? `<br>＋${esc(r.other)}` : ''}</td><td>${esc(r.area)}</td><td>${esc(r.time)}</td><td>${esc(r.kind || '配達')}</td>
       <td>${esc(r.note)}</td><td>${r.paid ? '済' : '☐'}</td><td>☐</td></tr>`).join('');
     return `<h1>${esc(fmtDate(date))} 配達・注文一覧</h1>${notes[date] ? `<p>📝 ${esc(notes[date])}</p>` : ''}<table><thead><tr><th>順</th><th>お客様</th><th>銘柄・数量</th><th>地域</th><th>時間</th><th>区分</th><th>備考</th><th>入金</th><th>完了</th></tr></thead><tbody>${tr}</tbody></table>`;
